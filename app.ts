@@ -20,7 +20,7 @@ import { createGraphQLHandler } from './graphql.ts';
 import { createMcpHandler } from './mcp.ts';
 import { createRestHandler } from './rest.ts';
 import { Store } from './store.ts';
-import { parseJsonBody, requireAuth, sendBytes, sendError, sendJson, sendNotFound, splitPath } from './util.ts';
+import { JSON_TYPE, parseJsonBody, requireAuth, sendBytes, sendError, sendJson, sendNotFound, splitPath } from './util.ts';
 
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
 
@@ -78,7 +78,7 @@ export function createApp(): ReturnType<typeof createServer> {
     // Git smart HTTP: /{owner}/{repo}.git/... — match on the .git/ segment.
     const gitSegments = splitPath(pathname);
     if (gitSegments.length >= 3 && (gitSegments[1] as string).endsWith('.git')) {
-      if (git.handleGit(req, res, body)) return;
+      if (git.handleGit(req, res, body, pathname, gitSegments)) return;
       sendNotFound(res, 'Not Found');
       return;
     }
@@ -101,11 +101,11 @@ export function createApp(): ReturnType<typeof createServer> {
             sendNotFound(res, 'Not Found');
             return;
           }
-          const key = store.cacheKey(owner as string, repoName as string, number);
+          const key = store.cacheKey(repo, number);
           const cached = store.issueCache.get(key);
           if (cached !== undefined) {
             // Send the cached body verbatim, with a fresh request id each time.
-            sendBytes(res, 200, Buffer.from(cached, 'utf8'), 'application/json');
+            sendBytes(res, 200, cached, JSON_TYPE);
             return;
           }
           const serialized = store.issueJson(repo, issue);

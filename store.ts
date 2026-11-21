@@ -245,7 +245,7 @@ export class Store {
   /** V2 commit cache: flattenCommit results (objects are immutable, never invalidated). */
   readonly commitCache = new Map<string, FlattenedCommit>();
   /** V1 single-issue GET cache: serialized issue bodies by `owner/repo#number`. */
-  readonly issueCache = new Map<string, string>();
+  readonly issueCache = new Map<string, Buffer>();
   readonly viewerLogin: string;
   readonly viewerName: string;
   readonly viewerEmail: string;
@@ -329,6 +329,11 @@ export class Store {
     const oid = hashObject(type, data);
     if (!this.objects.has(oid)) this.objects.set(oid, { type, data });
     return oid;
+  }
+
+  /** Store an object whose id the caller already computed (readPack hashes once). */
+  putObjectKnown(oid: string, type: ObjectType, data: Buffer): void {
+    if (!this.objects.has(oid)) this.objects.set(oid, { type, data });
   }
 
   parseCommitObject(oid: string): CommitView | null {
@@ -641,8 +646,8 @@ export class Store {
     return `${repo.owner}/${repo.name}#${number}`;
   }
 
-  cacheIssue(repo: Repo, number: number, bodyText: string): void {
-    this.issueCache.set(this.cacheKey(repo, number), bodyText);
+  cacheIssue(repo: Repo, number: number, body: Record<string, unknown>): void {
+    this.issueCache.set(this.cacheKey(repo, number), Buffer.from(`${JSON.stringify(body)}\n`, 'utf8'));
   }
 
   invalidateIssue(repo: Repo, number: number): void {

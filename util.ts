@@ -75,6 +75,9 @@ export interface DecodedPacket {
   readonly payload: Buffer;
 }
 
+/** True when the byte is an ASCII hex digit (0-9, a-f, A-F). */
+const isHexByte = (c: number): boolean => (c >= 48 && c <= 57) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70);
+
 /**
  * Decode a complete buffer of pkt-lines. Throws on a malformed header or a truncated
  * packet; `allowTrailing` returns the raw trailing bytes (the pack after a flush) instead.
@@ -88,7 +91,7 @@ export function decodePktLines(
   while (offset < body.length) {
     if (offset + 4 > body.length) throw new Error('truncated pkt-line header');
     const header = body.subarray(offset, offset + 4).toString('ascii');
-    if (!/^[0-9a-fA-F]{4}$/.test(header)) {
+    if (!isHexByte(body[offset] as number) || !isHexByte(body[offset + 1] as number) || !isHexByte(body[offset + 2] as number) || !isHexByte(body[offset + 3] as number)) {
       if (options.allowTrailing) break;
       throw new Error(`invalid pkt-line length ${JSON.stringify(header)}`);
     }

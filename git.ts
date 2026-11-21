@@ -21,11 +21,9 @@ import {
   isOid,
   pktLine,
   pktLines,
-  queryOf,
   sendBytes,
   sendError,
   sendNotFound,
-  splitPath,
   ZERO_OID,
 } from './util.ts';
 
@@ -618,9 +616,9 @@ export class GitService {
   }
 
   /** The git dispatcher: info/refs, upload-pack, receive-pack under /{owner}/{repo}.git/. */
-  handleGit(req: IncomingMessage, res: ServerResponse, body: Buffer): boolean {
-    const segments = splitPath(req.url === undefined ? '' : new URL(req.url, 'http://entry').pathname);
+  handleGit(req: IncomingMessage, res: ServerResponse, body: Buffer, pathname: string, segments: readonly string[]): boolean {
     // /{owner}/{repo}.git/... — match on the .git/ segment, never on a trailing .git.
+    // V6: pathname + segments arrive pre-parsed from app.ts (no URL re-parse here).
     if (segments.length < 2 || !segments[1]?.endsWith('.git')) return false;
     const owner = segments[0] as string;
     const repoName = (segments[1] as string).slice(0, -'.git'.length);
@@ -628,7 +626,8 @@ export class GitService {
     const method = req.method ?? 'GET';
     try {
       if (method === 'GET' && tail.length === 2 && tail[0] === 'info' && tail[1] === 'refs') {
-        const service = queryOf(req).get('service');
+        const queryPart = req.url === undefined ? '' : (req.url.split('?', 2)[1] ?? '');
+        const service = new URLSearchParams(queryPart).get('service');
         if (service !== 'git-upload-pack' && service !== 'git-receive-pack') {
           sendError(res, 400, 'unknown service');
           return true;
@@ -841,7 +840,7 @@ export class GitService {
       try {
         const parsed = readPack(pack, this.store);
         for (const [oid, object] of parsed.objects) {
-          if (!this.store.hasObject(oid)) this.store.putObject(object.type, object.data);
+          if (!this.store.hasObject(oid)) this.store.putObjectKnown(oid, object.type, object.data);
         }
       } catch (err) {
         return this.sidebandReport([`unpack ${err instanceof Error ? err.message : 'error'}\n`]);

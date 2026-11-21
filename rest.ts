@@ -20,7 +20,7 @@ import {
   sendNotFound,
 } from './util.ts';
 
-type Handler = (req: IncomingMessage, res: ServerResponse, body: unknown) => void;
+type Handler = (req: IncomingMessage, res: ServerResponse, body: unknown, match?: RegExpExecArray | null) => void;
 
 /** Pagination: per_page/page from the query, clamped to sane bounds. */
 function pageParams(req: IncomingMessage): { perPage: number; page: number } {
@@ -457,8 +457,8 @@ export function createRestHandler(store: Store): (req: IncomingMessage, res: Ser
 
   // ------------------------------------------------------------ issues
 
-  route('POST', /^\/api\/v3\/repos\/([^/]+)\/([^/]+)\/issues$/, (req, res, body) => {
-    const [, owner, name] = /^\/api\/v3\/repos\/([^/]+)\/([^/]+)\/issues$/.exec(new URL(req.url ?? '/', 'http://entry').pathname) as RegExpExecArray;
+  const postIssueHandler: Handler = (req, res, body, match) => {
+    const [, owner, name] = (match ?? /^\/api\/v3\/repos\/([^/]+)\/([^/]+)\/issues$/.exec(new URL(req.url ?? '/', 'http://entry').pathname)) as RegExpExecArray;
     const repo = repoOr404(store, res, owner as string, name as string);
     if (repo === null) return;
     const record = body as Record<string, unknown>;
@@ -474,7 +474,8 @@ export function createRestHandler(store: Store): (req: IncomingMessage, res: Ser
     // V3: parse once, create once, serialize the returned object directly.
     const issue = store.createIssue(repo, title, issueBody, labels);
     sendJson(res, 201, store.issueJson(repo, issue));
-  });
+  };
+  route('POST', /^\/api\/v3\/repos\/([^/]+)\/([^/]+)\/issues$/, postIssueHandler);
 
   route('GET', /^\/api\/v3\/repos\/([^/]+)\/([^/]+)\/issues$/, (req, res) => {
     const [, owner, name] = /^\/api\/v3\/repos\/([^/]+)\/([^/]+)\/issues$/.exec(new URL(req.url ?? '/', 'http://entry').pathname) as RegExpExecArray;
@@ -696,11 +697,21 @@ export function createRestHandler(store: Store): (req: IncomingMessage, res: Ser
 
   // ------------------------------------------------------------ dispatch
 
+  /** The write workload's hot route, matched before the linear route scan. */
+  const POST_ISSUES_RE = /^\/api\/v3\/repos\/([^/]+)\/([^/]+)\/issues$/;
+
   return (req, res, body) => {
     const method = req.method ?? 'GET';
     const pathname = new URL(req.url ?? '/', 'http://entry').pathname;
     if (!pathname.startsWith('/api/v3')) return false;
     if (!requireAuth(req, res)) return true;
+    if (method === 'POST') {
+      const hot = POST_ISSUES_RE.exec(pathname);
+      if (hot !== null) {
+        postIssueHandler(req, res, body, hot);
+        return true;
+      }
+    }
     for (const entry of routes) {
       if (entry.method !== method) continue;
       if (!entry.pattern.test(pathname)) continue;
